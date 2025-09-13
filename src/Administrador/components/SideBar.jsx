@@ -7,7 +7,7 @@ import {
   FaUserFriends,
   FaTags,
   FaList,
-} from "react-icons/fa";
+} from "react-icons/fa";  
 
 const Sidebar = () => {
   const navigate = useNavigate();
