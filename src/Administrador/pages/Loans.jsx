@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Modal, Button } from "react-bootstrap";
+import PaginationComponent from "../../components/PaginationComponent";
+import { useNotification } from "../../context/NotificationContext";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -10,68 +12,80 @@ const Loans = () => {
   const [booksMap, setBooksMap] = useState({});
   const [searchId, setSearchId] = useState("");
   const [searchResult, setSearchResult] = useState(null);
-  const [mensaje, setMensaje] = useState("");
-  const [deleteLoanId, setDeleteLoanId] = useState(null);
+  const { showNotification } = useNotification();
+  const [pagination, setPagination] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [deleteLoanId, setDeleteLoanId] = useState(null);
 
   const navigate = useNavigate();
   const token = localStorage.getItem("token");
 
-  const fetchLoans = async () => {
+  const fetchDependencies = async () => {
+    try {
+        const [usersRes, booksRes] = await Promise.all([
+            fetch(`${API}/users?all=true`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }),
+            fetch(`${API}/books?all=true`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } })
+        ]);
+        const usersData = await usersRes.json();
+        const booksData = await booksRes.json();
+        
+        const users = {};
+        const uList = Array.isArray(usersData) ? usersData : (usersData.data || []);
+        uList.forEach((u) => (users[u.id] = u.name));
+
+        const books = {};
+        const bList = Array.isArray(booksData) ? booksData : (booksData.data || []);
+        bList.forEach((b) => (books[b.id] = b.title));
+
+        setUsersMap(users);
+        setBooksMap(books);
+    } catch (err) {
+        console.error("Error loading dependencies:", err);
+    }
+  };
+
+  const fetchLoans = async (page = 1) => {
     if (!token) {
       navigate("/login");
       return;
     }
 
     try {
-      const [loansRes, usersRes, booksRes] = await Promise.all([
-        fetch(`${API}/loans`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        }),
-        fetch(`${API}/users`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        }),
-        fetch(`${API}/books`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        }),
-      ]);
+      const res = await fetch(`${API}/loans?page=${page}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+      });
 
-      if ([loansRes, usersRes, booksRes].some((res) => res.status === 401)) {
+      if (res.status === 401) {
         navigate("/login");
         return;
       }
 
-      const loansData = await loansRes.json();
-      const usersData = await usersRes.json();
-      const booksData = await booksRes.json();
-
-      const users = {};
-      usersData.forEach((u) => (users[u.id] = u.name));
-
-      const books = {};
-      booksData.forEach((b) => (books[b.id] = b.title));
-
-      setUsersMap(users);
-      setBooksMap(books);
-      setLoans(loansData);
+      const data = await res.json();
+      setLoans(data.data);
+      setPagination({
+          current_page: data.current_page,
+          last_page: data.last_page,
+          total: data.total
+      });
     } catch (error) {
-      console.error("Error cargando datos:", error);
+      console.error("Error cargando préstamos:", error);
     }
   };
 
   useEffect(() => {
-    fetchLoans();
+    fetchDependencies();
   }, []);
+
+  useEffect(() => {
+    fetchLoans(currentPage);
+  }, [currentPage]);
+
+  const handlePageChange = (page) => {
+      setCurrentPage(page);
+  };
 
   const handleMarkReturned = async (loan) => {
     try {
@@ -94,10 +108,9 @@ const Loans = () => {
 
       if (res.ok) {
         fetchLoans();
-        setMensaje("📘 Préstamo marcado como devuelto.");
-        setTimeout(() => setMensaje(""), 3000);
+        showNotification("📘 Préstamo marcado como devuelto", "success");
       } else {
-        alert("Error al marcar como devuelto.");
+        showNotification("Error al marcar como devuelto", "danger");
       }
     } catch (err) {
       console.error("Error:", err);
@@ -117,6 +130,7 @@ const Loans = () => {
       if (res.ok) {
         fetchLoans();
         setDeleteLoanId(null);
+        showNotification("Préstamo eliminado", "success");
       } else if (res.status === 401) navigate("/login");
     } catch (err) {
       console.error("Error al eliminar préstamo:", err);
@@ -140,7 +154,7 @@ const Loans = () => {
         setCurrentPage(1);
       } else {
         setSearchResult(null);
-        alert("Préstamo no encontrado.");
+        showNotification("Préstamo no encontrado", "warning");
       }
     } catch (err) {
       console.error("Error al buscar préstamo:", err);
@@ -155,9 +169,7 @@ const Loans = () => {
 
   const paginatedLoans = searchResult
     ? [searchResult]
-    : loans.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-
-  const totalPages = Math.ceil(loans.length / itemsPerPage);
+    : loans;
 
   return (
     <div
@@ -170,10 +182,6 @@ const Loans = () => {
       <h2 style={{ color: "#10274C", fontWeight: "600", marginBottom: "2rem" }}>
         Gestión de Préstamos
       </h2>
-
-      {mensaje && (
-        <div className="alert alert-success text-center">{mensaje}</div>
-      )}
 
       <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-end mb-4 gap-3">
         <div className="d-flex flex-column flex-sm-row gap-2 w-100 w-md-auto">
@@ -273,28 +281,11 @@ const Loans = () => {
         </table>
       </div>
 
-      {!searchResult && totalPages > 1 && (
-        <div className="d-flex justify-content-between align-items-center mt-3">
-          <Button
-            variant="outline-primary"
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-            disabled={currentPage === 1}
-          >
-            ← Anterior
-          </Button>
-          <span>
-            Página {currentPage} de {totalPages}
-          </span>
-          <Button
-            variant="outline-primary"
-            onClick={() =>
-              setCurrentPage((prev) => (prev < totalPages ? prev + 1 : prev))
-            }
-            disabled={currentPage === totalPages}
-          >
-            Siguiente →
-          </Button>
-        </div>
+      {!searchResult && pagination && (
+          <PaginationComponent 
+            data={pagination} 
+            onPageChange={handlePageChange} 
+          />
       )}
 
       <Modal

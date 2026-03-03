@@ -1,9 +1,10 @@
 import { useContext } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import { useState } from "react";
 import logo from "../assets/logo.png";
 import { Container, Form, Navbar, Nav } from "react-bootstrap";
+import NotificationCenter from "./NotificationCenter";
 import "bootstrap-icons/font/bootstrap-icons.css";
 
 function Header() {
@@ -17,7 +18,7 @@ function Header() {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     if (searchInput.trim() !== "") {
-      navigate(`/libros?search=${encodeURIComponent(searchInput.trim())}`);
+      navigate(`/libros?q=${encodeURIComponent(searchInput.trim())}`);
       setSearchInput("");
     }
   };
@@ -68,7 +69,8 @@ function Header() {
             </button>
           </Form>
 
-          <div className="d-flex gap-4">
+          <div className="d-flex align-items-center gap-4">
+            {isLoggedIn && <NotificationCenter />}
             {isLoggedIn ? (
               <>
                 {userRole === "admin" ? (
@@ -128,36 +130,24 @@ function Header() {
           <Navbar.Collapse id="nav-links" className="justify-content-center">
             <Nav
               className="fw-semibold text-center"
-              style={{ fontFamily: "Montserrat", columnGap: "80px" }}
+              style={{ fontFamily: "Montserrat", columnGap: "30px" }}
             >
-              <Nav.Link
-                onClick={() => navigate("/")}
-                style={{ fontSize: "12px" }}
-              >
+              <Nav.Link as={Link} to="/" style={{ fontSize: "14px" }}>
                 INICIO
               </Nav.Link>
-              <Nav.Link
-                onClick={() => navigate("/libros")}
-                style={{ fontSize: "12px" }}
-              >
+              <Nav.Link as={Link} to="/libros" style={{ fontSize: "14px" }}>
                 LIBROS
               </Nav.Link>
-              <Nav.Link
-                onClick={() => navigate("/mis-prestamos")}
-                style={{ fontSize: "12px" }}
-              >
+              <Nav.Link as={Link} to="/mis-prestamos" style={{ fontSize: "14px" }}>
                 MIS PRÉSTAMOS
               </Nav.Link>
-              <Nav.Link
-                onClick={() => navigate("/favoritos")}
-                style={{ fontSize: "12px" }}
-              >
+              <Nav.Link as={Link} to="/favoritos" style={{ fontSize: "14px" }}>
                 FAVORITOS
               </Nav.Link>
-              <Nav.Link
-                onClick={() => navigate("/ayuda")}
-                style={{ fontSize: "12px", color: "#1DB5BE" }}
-              >
+              <Nav.Link as={Link} to="/colecciones" style={{ fontSize: "14px" }}>
+                MIS COLECCIONES
+              </Nav.Link>
+              <Nav.Link as={Link} to="/ayuda" style={{ fontSize: "14px", color: "#1DB5BE" }}>
                 AYUDA
               </Nav.Link>
             </Nav>

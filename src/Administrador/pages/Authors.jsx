@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import AuthorForm from "../components/AuthorForm";
 import { Modal, Button } from "react-bootstrap";
+import AuthorForm from "../components/AuthorForm";
+import PaginationComponent from "../../components/PaginationComponent";
+import { useNotification } from "../../context/NotificationContext";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -11,22 +13,22 @@ const Authors = () => {
   const [authorToEdit, setAuthorToEdit] = useState(null);
   const [searchId, setSearchId] = useState("");
   const [searchResult, setSearchResult] = useState(null);
-  const [mensaje, setMensaje] = useState("");
+  const { showNotification } = useNotification();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [authorToDelete, setAuthorToDelete] = useState(null);
   const [selectedAuthor, setSelectedAuthor] = useState(null);
+  const [pagination, setPagination] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const authorsPerPage = 10;
   const navigate = useNavigate();
   const token = localStorage.getItem("token");
 
-  const fetchAuthors = () => {
+  const fetchAuthors = (page = 1) => {
     if (!token) {
       navigate("/login");
       return;
     }
 
-    fetch(`${API}/authors`, {
+    fetch(`${API}/authors?page=${page}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
@@ -39,11 +41,24 @@ const Authors = () => {
         }
         return res.json();
       })
-      .then(setAuthors)
+      .then((data) => {
+          setAuthors(data.data);
+          setPagination({
+              current_page: data.current_page,
+              last_page: data.last_page,
+              total: data.total
+          });
+      })
       .catch((err) => console.error("Error cargando autores:", err));
   };
 
-  useEffect(fetchAuthors, []);
+  useEffect(() => {
+    fetchAuthors(currentPage);
+  }, [currentPage, token]);
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
+  };
 
   const handleDelete = (author) => {
     setAuthorToDelete(author);
@@ -66,9 +81,8 @@ const Authors = () => {
       }
 
       if (res.ok) {
-        fetchAuthors();
-        setMensaje("Autor eliminado con éxito");
-        setTimeout(() => setMensaje(""), 3000);
+        fetchAuthors(currentPage);
+        showNotification("Autor eliminado con éxito", "success");
       }
     } catch (err) {
       console.error("Error al eliminar autor:", err);
@@ -94,7 +108,7 @@ const Authors = () => {
         setSearchResult(data);
       } else {
         setSearchResult(null);
-        alert("Autor no encontrado.");
+        showNotification("Autor no encontrado", "warning");
       }
     } catch (err) {
       console.error("Error al buscar autor:", err);
@@ -106,12 +120,10 @@ const Authors = () => {
     setSearchResult(null);
   };
 
-  const totalPages = Math.ceil(authors.length / authorsPerPage);
-  const indexOfLastAuthor = currentPage * authorsPerPage;
-  const indexOfFirstAuthor = indexOfLastAuthor - authorsPerPage;
   const currentAuthors = searchResult
     ? [searchResult]
-    : authors.slice(indexOfFirstAuthor, indexOfLastAuthor);
+    : (Array.isArray(authors) ? authors : []);
+
 
   return (
     <div
@@ -157,7 +169,7 @@ const Authors = () => {
           </button>
         </div>
 
-        {!showForm ? (
+        {!showForm && (
           <button
             className="btn"
             style={{
@@ -172,50 +184,10 @@ const Authors = () => {
           >
             Nuevo autor
           </button>
-        ) : (
-          <button
-            className="btn btn-outline-secondary"
-            onClick={() => {
-              setAuthorToEdit(null);
-              setShowForm(false);
-            }}
-          >
-            Cancelar
-          </button>
         )}
       </div>
 
-      {mensaje && (
-        <div
-          className="alert alert-success"
-          style={{
-            borderColor: "#10274C",
-            backgroundColor: "#eaf1ff",
-            color: "#10274C",
-          }}
-        >
-          {mensaje}
-        </div>
-      )}
-
-      {showForm && (
-        <AuthorForm
-          authorToEdit={authorToEdit}
-          onSuccess={() => {
-            fetchAuthors();
-            setShowForm(false);
-            setAuthorToEdit(null);
-            setMensaje("Autor guardado con éxito");
-            setTimeout(() => setMensaje(""), 3000);
-          }}
-          onCancel={() => {
-            setShowForm(false);
-            setAuthorToEdit(null);
-          }}
-        />
-      )}
-
-      <div className="table-responsive">
+      <div className="table-responsive bg-white rounded shadow-sm">
         <table className="table table-bordered table-hover table-striped">
           <thead style={{ backgroundColor: "#eaf1ff", color: "#10274C" }}>
             <tr className="text-center">
@@ -277,29 +249,43 @@ const Authors = () => {
         </table>
       </div>
 
-      {!searchResult && (
-        <div className="d-flex justify-content-between align-items-center mt-3">
-          <Button
-            variant="outline-primary"
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-            disabled={currentPage === 1}
-          >
-            ← Anterior
-          </Button>
-          <span>
-            Página {currentPage} de {totalPages}
-          </span>
-          <Button
-            variant="outline-primary"
-            onClick={() =>
-              setCurrentPage((prev) => (prev < totalPages ? prev + 1 : prev))
-            }
-            disabled={currentPage === totalPages}
-          >
-            Siguiente →
-          </Button>
-        </div>
+      {!searchResult && pagination && (
+        <PaginationComponent 
+            data={pagination} 
+            onPageChange={handlePageChange} 
+        />
       )}
+
+      {/* Modal para Formulario de Autor (Flotante) */}
+      <Modal 
+        show={showForm} 
+        onHide={() => {
+            setShowForm(false);
+            setAuthorToEdit(null);
+        }} 
+        centered
+      >
+        <Modal.Header closeButton style={{ backgroundColor: '#1F3A63', color: 'white' }}>
+            <Modal.Title className="fw-bold">
+                {authorToEdit ? "Editar Autor" : "Añadir Nuevo Autor"}
+            </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+            <AuthorForm
+                authorToEdit={authorToEdit}
+                onSuccess={() => {
+                    fetchAuthors(currentPage);
+                    setShowForm(false);
+                    setAuthorToEdit(null);
+                    showNotification(authorToEdit ? "Autor actualizado con éxito" : "Autor creado con éxito", "success");
+                }}
+                onCancel={() => {
+                    setShowForm(false);
+                    setAuthorToEdit(null);
+                }}
+            />
+        </Modal.Body>
+      </Modal>
 
       {/* Modal detalle del autor */}
       <Modal
