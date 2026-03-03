@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, Col, Container, Row, Button, Form } from "react-bootstrap";
 import { useNavigate, useLocation } from "react-router-dom";
 import "../styles/AllBooks.css";
+import PaginationComponent from "../components/PaginationComponent";
 
 const AllBooks = () => {
   const API_URL = import.meta.env.VITE_API_URL;
@@ -16,30 +17,46 @@ const AllBooks = () => {
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [loading, setLoading] = useState(true); // 🆕 Estado de carga
+  const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const token = localStorage.getItem("token");
   const isLoggedIn = !!token;
   const location = useLocation();
 
   useEffect(() => {
-    const fetchBooks = async () => {
+    const fetchBooks = async (page = 1) => {
+      setLoading(true);
       try {
-        const res = await fetch(`${API_URL}/books/available`, {
+        const params = new URLSearchParams();
+        params.append("page", page);
+        if (searchTerm) params.append("q", searchTerm);
+        if (selectedCategories.length > 0) params.append("category_id", selectedCategories.join(","));
+        if (selectedAuthors.length > 0) params.append("author_id", selectedAuthors.join(","));
+
+        const res = await fetch(`${API_URL}/books/available?${params.toString()}`, {
           headers: { Accept: "application/json" },
         });
         if (!res.ok) throw new Error("Error al obtener libros");
         const data = await res.json();
-        setBooks(data);
-        setFilteredBooks(data);
+        
+        setFilteredBooks(data.data || []);
+        setPagination(data);
+        setCurrentPage(data.current_page);
       } catch (error) {
         console.error("Error al obtener libros:", error);
       } finally {
-        setLoading(false); // 🆕 Detener carga
+        setLoading(false);
       }
     };
-    fetchBooks();
-  }, []);
+
+    const timer = setTimeout(() => {
+      fetchBooks(currentPage);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchTerm, selectedCategories, selectedAuthors, currentPage, API_URL]);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -64,9 +81,9 @@ const AllBooks = () => {
           authorsRes.json(),
           categoriesRes.json(),
         ]);
-
-        setAuthors(authorsData);
-        setCategories(categoriesData);
+        
+        setAuthors(Array.isArray(authorsData) ? authorsData : []);
+        setCategories(Array.isArray(categoriesData) ? categoriesData : []);
       } catch (error) {
         console.error("Error al obtener autores/categorías:", error);
       }
@@ -76,32 +93,8 @@ const AllBooks = () => {
   }, [isLoggedIn]);
 
   useEffect(() => {
-    let filtered = books;
-
-    if (isLoggedIn) {
-      filtered = filtered.filter((book) => {
-        const categoryMatch =
-          selectedCategories.length === 0 ||
-          selectedCategories.includes(book.category_id);
-        const authorMatch =
-          selectedAuthors.length === 0 ||
-          selectedAuthors.includes(book.author_id);
-        return categoryMatch && authorMatch;
-      });
-    }
-
-    if (searchTerm.trim() !== "") {
-      filtered = filtered.filter((book) =>
-        book.title.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
-
-    setFilteredBooks(filtered);
-  }, [searchTerm, selectedCategories, selectedAuthors, books, isLoggedIn]);
-
-  useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const searchFromURL = params.get("search");
+    const searchFromURL = params.get("q");
     if (searchFromURL) {
       setSearchTerm(searchFromURL);
     }
@@ -254,6 +247,10 @@ const AllBooks = () => {
                 ))
               )}
             </div>
+            <PaginationComponent 
+              data={pagination} 
+              onPageChange={(page) => setCurrentPage(page)} 
+            />
           </Col>
         </Row>
       </Container>

@@ -99,12 +99,8 @@ const CategoryForm = ({ onSuccess, onCancel, categoryToEdit }) => {
     <>
       <form
         onSubmit={handleSubmit}
-        className="mb-4 bg-white p-4 rounded shadow-sm border border-2"
-        style={{ borderColor: "#10274C" }}
+        className="p-1"
       >
-        <h4 className="mb-3" style={{ color: "#10274C" }}>
-          {categoryToEdit ? "Editar Categoría" : "Nueva Categoría"}
-        </h4>
 
         <div className="mb-3">
           <label className="form-label">Nombre</label>

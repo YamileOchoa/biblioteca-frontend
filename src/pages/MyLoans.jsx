@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Modal, Card, Container, Spinner, Row, Col } from "react-bootstrap";
+import { Modal, Card, Container, Spinner, Row, Col, Badge } from "react-bootstrap";
 import { useNavigate } from "react-router-dom";
+import PaginationComponent from "../components/PaginationComponent";
 
 function MyLoans() {
   const [loans, setLoans] = useState([]);
@@ -10,6 +11,8 @@ function MyLoans() {
   const [modalMessage, setModalMessage] = useState("");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userEmail, setUserEmail] = useState("");
+  const [pagination, setPagination] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -18,46 +21,62 @@ function MyLoans() {
 
     if (!token) {
       setIsLoggedIn(false);
-      setModalMessage(
-        "Debes iniciar sesión para ver tus préstamos.\n\nSerás redirigido al inicio en unos segundos."
-      );
+      setModalMessage("Debes iniciar sesión para ver tus préstamos.");
       setShowModal(true);
-      setTimeout(() => {
-        setShowModal(false);
-        navigate("/login");
-      }, 3500);
+      setTimeout(() => { navigate("/login"); }, 3000);
     } else {
       setIsLoggedIn(true);
       setUserEmail(user?.email || "");
-      fetchLoanAndBook(token);
+      fetchLoanAndBook(token, currentPage);
     }
-  }, []);
+  }, [currentPage]);
 
-  const fetchLoanAndBook = async (token) => {
+  const fetchLoanAndBook = async (token, page = 1) => {
+    setIsLoading(true);
     try {
-      const loanRes = await fetch("http://localhost:8000/api/loans", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      const loanRes = await fetch(`http://localhost:8000/api/loans?page=${page}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      const loanData = await loanRes.json();
-      setLoans(loanData);
-
-      const bookPromises = loanData.map((loan) =>
-        fetch(`http://localhost:8000/api/books/${loan.book_id}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }).then((res) => res.json())
-      );
-
-      const booksData = await Promise.all(bookPromises);
-      setBooks(booksData);
+      const data = await loanRes.json();
+      const loanList = data.data || [];
+      setLoans(loanList);
+      setPagination({
+        current_page: data.current_page,
+        last_page: data.last_page,
+        total: data.total
+      });
+      
+      setBooks(loanList.map(l => l.book));
     } catch (error) {
-      console.error("Error fetching loans or books:", error);
+      console.error("Error fetching loans:", error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handlePayFine = async (loanId) => {
+    const token = localStorage.getItem("token");
+    try {
+      const res = await fetch(`http://localhost:8000/api/loans/${loanId}/pay`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json"
+        }
+      });
+      
+      if (res.ok) {
+        setModalMessage("¡Multa pagada con éxito! Ya puedes solicitar nuevos préstamos.");
+        setShowModal(true);
+        fetchLoanAndBook(token);
+        setTimeout(() => setShowModal(false), 3000);
+      } else {
+        const error = await res.json();
+        alert(error.message || "Error al pagar la multa");
+      }
+    } catch (error) {
+      console.error("Error paying fine:", error);
     }
   };
 
@@ -122,10 +141,28 @@ function MyLoans() {
                         </span>
                       </p>
                       {loanItem.return_date && (
-                        <p className="mb-0 text-muted">
-                          <strong>Fecha de devolución:</strong>{" "}
-                          {loanItem.return_date}
+                        <p className="mb-1 text-muted">
+                          <strong>Venció el:</strong> {loanItem.due_date}
                         </p>
+                      )}
+                      
+                      {loanItem.fine_amount > 0 && (
+                        <div className={`mt-2 p-2 rounded ${loanItem.is_paid ? 'bg-success-subtle' : 'bg-danger-subtle'}`}>
+                            <p className="mb-0 small">
+                                <strong>Multa:</strong> ${loanItem.fine_amount} 
+                                <Badge bg={loanItem.is_paid ? "success" : "danger"} className="ms-2">
+                                    {loanItem.is_paid ? "Pagada" : "Pendiente"}
+                                </Badge>
+                            </p>
+                            {!loanItem.is_paid && (
+                                <button 
+                                    className="btn btn-sm btn-danger mt-1 w-100"
+                                    onClick={() => handlePayFine(loanItem.id)}
+                                >
+                                    Pagar ahora
+                                </button>
+                            )}
+                        </div>
                       )}
                     </div>
                   </Card.Body>
@@ -133,6 +170,15 @@ function MyLoans() {
               </Col>
             ))}
           </Row>
+        )}
+
+        {pagination && pagination.last_page > 1 && (
+          <div className="mt-4 pb-5">
+            <PaginationComponent 
+                data={pagination} 
+                onPageChange={(p) => setCurrentPage(p)} 
+            />
+          </div>
         )}
 
         <Modal show={showModal} centered backdrop="static" keyboard={false}>

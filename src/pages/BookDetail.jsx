@@ -14,23 +14,67 @@ const BookDetail = () => {
   const API_URL = import.meta.env.VITE_API_URL;
   const navigate = useNavigate();
 
+  const [reviews, setReviews] = useState([]);
+  const [newReview, setNewReview] = useState({ rating: 5, comment: "" });
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const [collections, setCollections] = useState([]);
+  const [showCollectionModal, setShowCollectionModal] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState("");
+  const [isCreatingCollection, setIsCreatingCollection] = useState(false);
+
   useEffect(() => {
     setLoading(true);
-    fetch(`${API_URL}/books/available`)
+    // Fetch full book details including stock even if not "available"
+    fetch(`${API_URL}/books/${id}`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+    })
       .then((res) => {
-        if (!res.ok) throw new Error("Error al obtener libros disponibles");
+        if (!res.ok) throw new Error("Error al obtener el libro");
         return res.json();
       })
       .then((data) => {
-        const found = data.find((b) => b.id === parseInt(id));
-        setBook(found || false);
+        setBook(data);
+        fetchReviews();
       })
       .catch((err) => {
         console.error("Error al obtener el libro:", err.message);
         setBook(false);
       })
       .finally(() => setLoading(false));
+      
+      fetchCollections();
   }, [id]);
+
+  const fetchCollections = () => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    fetch(`${API_URL}/collections`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    })
+      .then((res) => res.json())
+      .then((data) => setCollections(data))
+      .catch((err) => console.error("Error al obtener colecciones:", err));
+  };
+
+  const fetchReviews = () => {
+    fetch(`${API_URL}/books/${id}/reviews`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+    })
+      .then((res) => res.json())
+      .then((data) => setReviews(data))
+      .catch((err) => console.error("Error al obtener reseñas:", err));
+  };
 
   useEffect(() => {
     if (!book) return;
@@ -38,12 +82,12 @@ const BookDetail = () => {
       .then((res) => res.json())
       .then((data) => {
         const filtered = data.filter(
-          (b) => b.category_id === book.category_id && b.id !== book.id
+          (b) => b.category_id === book.category_id && b.id !== book.id,
         );
         setRelatedBooks(filtered.slice(0, 6));
       })
       .catch((err) =>
-        console.error("Error al obtener libros relacionados:", err)
+        console.error("Error al obtener libros relacionados:", err),
       );
   }, [book]);
 
@@ -62,35 +106,6 @@ const BookDetail = () => {
     }
 
     try {
-      const res = await fetch(`${API_URL}/loans`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!res.ok) throw new Error("Error al obtener préstamos");
-
-      const loans = await res.json();
-      const tienePrestamoActivo = loans.some(
-        (loan) => loan.return_date === null
-      );
-
-      if (tienePrestamoActivo) {
-        setModalMessage(
-          "Ya tienes un préstamo activo. No puedes solicitar otro por ahora."
-        );
-        setShowModal(true);
-        setTimeout(() => setShowModal(false), 3500);
-        return;
-      }
-
-      if (book.stock <= 0) {
-        setModalMessage("Este libro no tiene stock disponible.");
-        setShowModal(true);
-        setTimeout(() => setShowModal(false), 3000);
-        return;
-      }
-
       const postRes = await fetch(`${API_URL}/loans`, {
         method: "POST",
         headers: {
@@ -100,10 +115,14 @@ const BookDetail = () => {
         body: JSON.stringify({ book_id: book.id }),
       });
 
-      if (!postRes.ok) throw new Error("Error al registrar el préstamo");
+      const data = await postRes.json();
+
+      if (!postRes.ok) {
+        throw new Error(data.message || "Error al registrar el préstamo");
+      }
 
       setModalMessage(
-        "Has sido aprobado exitosamente para el préstamo del libro.\n\nPuedes recogerlo en la biblioteca física. Serás redirigido al inicio en unos segundos."
+        "Has sido aprobado exitosamente para el préstamo del libro.\n\nPuedes recogerlo en la biblioteca física. Serás redirigido al inicio en unos segundos.",
       );
 
       setShowModal(true);
@@ -113,9 +132,72 @@ const BookDetail = () => {
       }, 5000);
     } catch (error) {
       console.error("Error al procesar préstamo:", error);
-      setModalMessage("Ocurrió un error inesperado al procesar tu solicitud.");
+      setModalMessage(
+        error.message ||
+          "Ocurrió un error inesperado al procesar tu solicitud.",
+      );
       setShowModal(true);
       setTimeout(() => setShowModal(false), 3500);
+    }
+  };
+
+  const realizarReserva = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setModalMessage("Debes iniciar sesión para reservar.");
+      setShowModal(true);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/reservations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ book_id: book.id }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Error al reservar");
+
+      setModalMessage(
+        "¡Reserva realizada con éxito! Te notificaremos cuando haya stock.",
+      );
+      setShowModal(true);
+      setTimeout(() => setShowModal(false), 3000);
+    } catch (error) {
+      setModalMessage(error.message);
+      setShowModal(true);
+      setTimeout(() => setShowModal(false), 3000);
+    }
+  };
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    setSubmittingReview(true);
+    try {
+      const res = await fetch(`${API_URL}/books/${id}/reviews`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(newReview),
+      });
+
+      if (!res.ok) throw new Error("Error al publicar reseña");
+
+      setNewReview({ rating: 5, comment: "" });
+      fetchReviews();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -125,7 +207,7 @@ const BookDetail = () => {
 
     if (!user || !token) {
       setModalMessage(
-        "Debes acceder a tu cuenta para agregar libros a tu lista de favoritos."
+        "Debes acceder a tu cuenta para agregar libros a tu lista de favoritos.",
       );
       setShowModal(true);
       setTimeout(() => {
@@ -155,6 +237,56 @@ const BookDetail = () => {
       setModalMessage("Ocurrió un error al agregar el libro a favoritos.");
       setShowModal(true);
       setTimeout(() => setShowModal(false), 2500);
+    }
+  };
+
+  const handleAddToCollection = async (collectionId) => {
+    const token = localStorage.getItem("token");
+    try {
+      const res = await fetch(`${API_URL}/collections/${collectionId}/books`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ book_id: id }),
+      });
+
+      if (!res.ok) throw new Error("Error al añadir libro a la colección");
+
+      setModalMessage("¡Libro añadido a tu colección!");
+      setShowModal(true);
+      setShowCollectionModal(false);
+      setTimeout(() => setShowModal(false), 2500);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const handleCreateAndAdd = async () => {
+    if (!newCollectionName.trim()) return;
+    const token = localStorage.getItem("token");
+    setIsCreatingCollection(true);
+    try {
+      const res = await fetch(`${API_URL}/collections`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: newCollectionName }),
+      });
+
+      if (!res.ok) throw new Error("Error al crear colección");
+      const newCol = await res.json();
+      
+      await handleAddToCollection(newCol.id);
+      fetchCollections();
+      setNewCollectionName("");
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setIsCreatingCollection(false);
     }
   };
 
@@ -244,9 +376,20 @@ const BookDetail = () => {
                   <button
                     className="btn btn-prestamo mt-2 mt-md-0"
                     onClick={solicitarPrestamo}
+                    disabled={book.stock <= 0}
                   >
                     SOLICITAR PRÉSTAMO
                   </button>
+
+                  {book.stock <= 0 && (
+                    <button
+                      className="btn btn-outline-warning mt-2 mt-md-0"
+                      onClick={realizarReserva}
+                      style={{ fontWeight: "bold" }}
+                    >
+                      RESERVAR LIBRO
+                    </button>
+                  )}
                 </div>
 
                 <div
@@ -268,11 +411,82 @@ const BookDetail = () => {
                   <span className="fw-semibold">Agregar a mis favoritos</span>
                 </div>
 
+                <div
+                  className="d-flex align-items-center mb-4"
+                  style={{ marginTop: "1rem", cursor: "pointer" }}
+                  onClick={() => {
+                    if (!localStorage.getItem("token")) {
+                        setModalMessage("Debes iniciar sesión para usar colecciones.");
+                        setShowModal(true);
+                        return;
+                    }
+                    setShowCollectionModal(true);
+                  }}
+                >
+                  <i className="bi bi-folder-plus fs-4 me-2" style={{ color: "#1DB5BE" }}></i>
+                  <span className="fw-semibold">Añadir a una colección</span>
+                </div>
+
                 <div style={{ marginTop: "2rem" }}>
                   <h5 className="sinopsis-title">Sinopsis:</h5>
                   <div className="sinopsis-text">
                     <p>{book.synopsis || "Sin sinopsis disponible."}</p>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sección de Reseñas */}
+            <div className="row mt-5">
+              <div className="col-12">
+                <hr />
+                <h4 className="fw-bold mb-4">Reseñas de la Comunidad ⭐</h4>
+
+                {localStorage.getItem("token") && (
+                  <Card className="mb-4 p-3 shadow-sm" style={{ backgroundColor: "#f8f9fa" }}>
+                    <h6>Deja tu opinión</h6>
+                    <form onSubmit={handleReviewSubmit}>
+                      <div className="mb-3">
+                        <label className="me-2">Calificación:</label>
+                        <select
+                          className="form-select d-inline-block w-auto"
+                          value={newReview.rating}
+                          onChange={(e) => setNewReview({ ...newReview, rating: e.target.value })}
+                        >
+                          {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} estrellas</option>)}
+                        </select>
+                      </div>
+                      <div className="mb-3">
+                        <textarea
+                          className="form-control"
+                          placeholder="Escribe tu comentario aquí..."
+                          value={newReview.comment}
+                          onChange={(e) => setNewReview({ ...newReview, comment: e.target.value })}
+                          rows="3"
+                        ></textarea>
+                      </div>
+                      <Button type="submit" variant="info" disabled={submittingReview}>
+                        {submittingReview ? "Publicando..." : "Publicar Reseña"}
+                      </Button>
+                    </form>
+                  </Card>
+                )}
+
+                <div className="reviews-list">
+                  {reviews.length === 0 ? (
+                    <p className="text-muted">Aún no hay reseñas para este libro. ¡Sé el primero en opinar!</p>
+                  ) : (
+                    reviews.map((rev) => (
+                      <Card key={rev.id} className="mb-3 p-3 border-0 shadow-sm" style={{ borderLeft: "5px solid #1DB5BE" }}>
+                        <div className="d-flex justify-content-between">
+                          <strong style={{ color: "#1DB5BE" }}>{rev.user?.name}</strong>
+                          <span className="text-warning">{"⭐".repeat(rev.rating)}</span>
+                        </div>
+                        <p className="mb-0 mt-2 italic">"{rev.comment}"</p>
+                        <small className="text-muted mt-2">{new Date(rev.created_at).toLocaleDateString()}</small>
+                      </Card>
+                    ))
+                  )}
                 </div>
               </div>
             </div>
@@ -388,6 +602,56 @@ const BookDetail = () => {
           <p className="mt-3 fw-semibold" style={{ whiteSpace: "pre-line" }}>
             {modalMessage}
           </p>
+        </Modal.Body>
+      </Modal>
+
+      {/* Modal de Colecciones */}
+      <Modal show={showCollectionModal} onHide={() => setShowCollectionModal(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Añadir a una colección</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div className="mb-4">
+            <h6>Tus colecciones:</h6>
+            <div className="list-group">
+                {collections.length === 0 ? (
+                    <p className="text-muted small">No tienes colecciones aún.</p>
+                ) : (
+                    collections.map(col => (
+                        <button 
+                            key={col.id} 
+                            className="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                            onClick={() => handleAddToCollection(col.id)}
+                        >
+                            {col.name}
+                            <i className="bi bi-plus-circle text-primary"></i>
+                        </button>
+                    ))
+                )}
+            </div>
+          </div>
+          
+          <hr />
+          
+          <div className="mt-3">
+            <h6>Crear nueva colección:</h6>
+            <div className="input-group">
+                <input 
+                    type="text" 
+                    className="form-control" 
+                    placeholder="Nombre de la colección..." 
+                    value={newCollectionName}
+                    onChange={(e) => setNewCollectionName(e.target.value)}
+                />
+                <Button 
+                    variant="info" 
+                    onClick={handleCreateAndAdd}
+                    disabled={isCreatingCollection || !newCollectionName.trim()}
+                >
+                    {isCreatingCollection ? '...' : 'Crear y añadir'}
+                </Button>
+            </div>
+          </div>
         </Modal.Body>
       </Modal>
     </>

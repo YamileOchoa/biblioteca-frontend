@@ -3,9 +3,20 @@ import BooksSection from "../components/BooksSection";
 import PromoBanner from "../components/PromoBanner";
 
 function Home() {
+  const token = localStorage.getItem("token");
+  const API = import.meta.env.VITE_API_URL;
+
   return (
     <>
       <Carrusel />
+
+      {token && (
+        <BooksSection
+          title="RECOMENDADOS PARA TI"
+          fetchUrl={`${API}/books/recommendations`}
+          limit={6}
+        />
+      )}
 
       <BooksSection
         title="NOVEDADES LITERARIAS QUE NO TE PUEDES PERDER"
