@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import CategoryForm from "../components/CategoryForm";
 import { Modal, Button } from "react-bootstrap";
+import CategoryForm from "../components/CategoryForm";
+import PaginationComponent from "../../components/PaginationComponent";
+import { useNotification } from "../../context/NotificationContext";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -11,22 +13,22 @@ const Categories = () => {
   const [categoryToEdit, setCategoryToEdit] = useState(null);
   const [searchId, setSearchId] = useState("");
   const [searchResult, setSearchResult] = useState(null);
-  const [mensaje, setMensaje] = useState("");
+  const { showNotification } = useNotification();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [categoryToDelete, setCategoryToDelete] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [pagination, setPagination] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const categoriesPerPage = 10;
   const navigate = useNavigate();
   const token = localStorage.getItem("token");
 
-  const fetchCategories = () => {
+  const fetchCategories = (page = 1) => {
     if (!token) {
       navigate("/login");
       return;
     }
 
-    fetch(`${API}/categories`, {
+    fetch(`${API}/categories?page=${page}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
@@ -39,11 +41,32 @@ const Categories = () => {
         }
         return res.json();
       })
-      .then(setCategories)
-      .catch((err) => console.error("Error cargando categorías:", err));
+      .then((data) => {
+        if (data && data.data) {
+          setCategories(data.data);
+          setPagination({
+              current_page: data.current_page,
+              last_page: data.last_page,
+              total: data.total
+          });
+        } else {
+          setCategories([]);
+          setPagination(null);
+        }
+      })
+      .catch((err) => {
+        console.error("Error cargando categorías:", err);
+        setCategories([]);
+      });
   };
 
-  useEffect(fetchCategories, []);
+  useEffect(() => {
+    fetchCategories(currentPage);
+  }, [currentPage]);
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
+  };
 
   const handleDelete = (category) => {
     setCategoryToDelete(category);
@@ -67,8 +90,7 @@ const Categories = () => {
 
       if (res.ok) {
         fetchCategories();
-        setMensaje("Categoría eliminada con éxito");
-        setTimeout(() => setMensaje(""), 3000);
+        showNotification("Categoría eliminada con éxito", "success");
       }
     } catch (err) {
       console.error("Error al eliminar categoría:", err);
@@ -94,7 +116,7 @@ const Categories = () => {
         setSearchResult(data);
       } else {
         setSearchResult(null);
-        alert("Categoría no encontrada.");
+        showNotification("Categoría no encontrada", "warning");
       }
     } catch (err) {
       console.error("Error al buscar categoría:", err);
@@ -106,12 +128,9 @@ const Categories = () => {
     setSearchResult(null);
   };
 
-  const totalPages = Math.ceil(categories.length / categoriesPerPage);
-  const indexOfLast = currentPage * categoriesPerPage;
-  const indexOfFirst = indexOfLast - categoriesPerPage;
   const currentCategories = searchResult
     ? [searchResult]
-    : categories.slice(indexOfFirst, indexOfLast);
+    : (Array.isArray(categories) ? categories : []);
 
   return (
     <div
@@ -155,7 +174,7 @@ const Categories = () => {
           </button>
         </div>
 
-        {!showForm ? (
+        {!showForm && (
           <button
             className="btn"
             style={{
@@ -170,50 +189,10 @@ const Categories = () => {
           >
             Nueva categoría
           </button>
-        ) : (
-          <button
-            className="btn btn-outline-secondary"
-            onClick={() => {
-              setShowForm(false);
-              setCategoryToEdit(null);
-            }}
-          >
-            Cancelar
-          </button>
         )}
       </div>
 
-      {mensaje && (
-        <div
-          className="alert alert-success"
-          style={{
-            borderColor: "#10274C",
-            backgroundColor: "#eaf1ff",
-            color: "#10274C",
-          }}
-        >
-          {mensaje}
-        </div>
-      )}
-
-      {showForm && (
-        <CategoryForm
-          categoryToEdit={categoryToEdit}
-          onSuccess={() => {
-            fetchCategories();
-            setShowForm(false);
-            setCategoryToEdit(null);
-            setMensaje("Categoría guardada con éxito");
-            setTimeout(() => setMensaje(""), 3000);
-          }}
-          onCancel={() => {
-            setShowForm(false);
-            setCategoryToEdit(null);
-          }}
-        />
-      )}
-
-      <div className="table-responsive">
+      <div className="table-responsive bg-white rounded shadow-sm">
         <table className="table table-bordered table-hover table-striped">
           <thead style={{ backgroundColor: "#eaf1ff", color: "#10274C" }}>
             <tr className="text-center">
@@ -273,29 +252,44 @@ const Categories = () => {
         </table>
       </div>
 
-      {!searchResult && (
-        <div className="d-flex justify-content-between align-items-center mt-3">
-          <Button
-            variant="outline-primary"
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-            disabled={currentPage === 1}
-          >
-            ← Anterior
-          </Button>
-          <span>
-            Página {currentPage} de {totalPages}
-          </span>
-          <Button
-            variant="outline-primary"
-            onClick={() =>
-              setCurrentPage((prev) => (prev < totalPages ? prev + 1 : prev))
-            }
-            disabled={currentPage === totalPages}
-          >
-            Siguiente →
-          </Button>
-        </div>
+      {!searchResult && pagination && (
+        <PaginationComponent 
+            data={pagination} 
+            onPageChange={handlePageChange} 
+        />
       )}
+
+      {/* Modal para Formulario de Categoría (Flotante) */}
+      <Modal 
+        show={showForm} 
+        onHide={() => {
+            setShowForm(false);
+            setCategoryToEdit(null);
+        }} 
+        centered
+        className="dark-modal"
+      >
+        <Modal.Header closeButton style={{ backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-color)' }}>
+            <Modal.Title className="fw-bold">
+                {categoryToEdit ? "Editar Categoría" : "Añadir Nueva Categoría"}
+            </Modal.Title>
+        </Modal.Header>
+        <Modal.Body style={{ backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' }}>
+            <CategoryForm
+                categoryToEdit={categoryToEdit}
+                onSuccess={() => {
+                    fetchCategories();
+                    setShowForm(false);
+                    setCategoryToEdit(null);
+                    showNotification(categoryToEdit ? "Categoría actualizada con éxito" : "Categoría creada con éxito", "success");
+                }}
+                onCancel={() => {
+                    setShowForm(false);
+                    setCategoryToEdit(null);
+                }}
+            />
+        </Modal.Body>
+      </Modal>
 
       <Modal
         show={!!selectedCategory}

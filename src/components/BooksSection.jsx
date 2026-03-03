@@ -3,15 +3,18 @@ import { useNavigate } from "react-router-dom";
 import { Container, Row, Col, Card, Button, Modal } from "react-bootstrap";
 import "../styles/BookSection.css";
 
-const BooksSection = ({ title, ads = [], limit = 12 }) => {
+const BooksSection = ({ title, ads = [], limit = 12, fetchUrl = null }) => {
   const [books, setBooks] = useState([]);
+  const [banners, setBanners] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [modalMessage, setModalMessage] = useState("");
   const navigate = useNavigate();
   const API_URL = import.meta.env.VITE_API_URL;
+  const token = localStorage.getItem("token");
 
   const getCategoryFilter = () => {
+    if (fetchUrl) return null; // No filtrar si es una URL específica
     if (title.includes("LITERARIAS")) return ["Literatura"];
     if (title.includes("PERUANA")) return ["Narrativa peruana"];
     if (title.includes("COMICS")) return ["Cómics", "Mangas"];
@@ -20,21 +23,28 @@ const BooksSection = ({ title, ads = [], limit = 12 }) => {
   };
 
   useEffect(() => {
-    fetch(`${API_URL}/books/available`)
+    const url = fetchUrl || `${API_URL}/books/available`;
+    const headers = fetchUrl
+      ? { Authorization: `Bearer ${token}`, Accept: "application/json" }
+      : { Accept: "application/json" };
+
+    fetch(url, { headers })
       .then((res) => {
         if (!res.ok) throw new Error("Error HTTP: " + res.status);
         return res.json();
       })
       .then((data) => {
         const categoryFilters = getCategoryFilter();
-        let filteredBooks = data;
+        // Handle paginated or direct array data
+        const bookList = Array.isArray(data) ? data : data.data || [];
+        let filteredBooks = bookList;
 
         if (categoryFilters) {
-          filteredBooks = data.filter((book) =>
+          filteredBooks = bookList.filter((book) =>
             categoryFilters.some(
               (filter) =>
-                book.category?.name?.toLowerCase() === filter.toLowerCase()
-            )
+                book.category?.name?.toLowerCase() === filter.toLowerCase(),
+            ),
           );
         }
 
@@ -43,9 +53,16 @@ const BooksSection = ({ title, ads = [], limit = 12 }) => {
       })
       .catch((err) => console.error("Error al obtener libros:", err));
 
+    // Cargar banners si es la sección principal (o si se desea)
+    if (ads.length > 0) {
+      fetch(`${API_URL}/banners`, { headers: { Accept: "application/json" } })
+        .then((res) => res.json())
+        .then((data) => setBanners(data))
+        .catch((err) => console.error("Error al obtener banners:", err));
+    }
+
     // Cargar favoritos del usuario
     const user = JSON.parse(localStorage.getItem("user"));
-    const token = localStorage.getItem("token");
 
     if (user && token) {
       fetch(`${API_URL}/favorites`, {
@@ -71,7 +88,7 @@ const BooksSection = ({ title, ads = [], limit = 12 }) => {
 
     if (!user || !token) {
       setModalMessage(
-        "Debes acceder a tu cuenta para agregar libros a favoritos."
+        "Debes acceder a tu cuenta para agregar libros a favoritos.",
       );
       setShowModal(true);
       setTimeout(() => {
@@ -189,17 +206,32 @@ const BooksSection = ({ title, ads = [], limit = 12 }) => {
         ))}
       </Row>
 
-      {ads.length > 0 && (
+      {(banners.length > 0 || ads.length > 0) && (
         <Row className="anuncio-container mt-4">
-          {ads.map((src, index) => (
-            <Col key={index} md={12 / ads.length}>
-              <img
-                src={src}
-                alt={`Anuncio ${index + 1}`}
-                className="img-fluid anuncio-img w-100"
-              />
-            </Col>
-          ))}
+          {banners.length > 0 ? (
+            banners.map((banner, index) => (
+              <Col key={banner.id} md={12 / Math.min(banners.length, 3)}>
+                <a href={banner.link || "#"} target={banner.link ? "_blank" : "_self"} rel="noreferrer">
+                  <img
+                    src={banner.image_url}
+                    alt={banner.title || "Publicidad"}
+                    className="img-fluid anuncio-img w-100"
+                    style={{ borderRadius: '12px', cursor: banner.link ? 'pointer' : 'default' }}
+                  />
+                </a>
+              </Col>
+            ))
+          ) : (
+            ads.map((src, index) => (
+              <Col key={index} md={12 / ads.length} className="mb-3">
+                <img
+                  src={src}
+                  alt={`Anuncio ${index + 1}`}
+                  className="img-fluid anuncio-img w-100"
+                />
+              </Col>
+            ))
+          )}
         </Row>
       )}
 

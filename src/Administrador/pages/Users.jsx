@@ -1,28 +1,34 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Modal, Button } from "react-bootstrap";
+import Skeleton from "../../components/Skeleton";
+import PaginationComponent from "../../components/PaginationComponent";
+import "../../components/Skeleton.css";
+import { useNotification } from "../../context/NotificationContext";
 
 const API = import.meta.env.VITE_API_URL;
 
 const Users = () => {
   const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState(null);
   const [searchId, setSearchId] = useState("");
   const [filteredUser, setFilteredUser] = useState(null);
+  const { showNotification } = useNotification();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
+  const [pagination, setPagination] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const usersPerPage = 10;
   const navigate = useNavigate();
   const token = localStorage.getItem("token");
 
-  const fetchUsers = () => {
+  const fetchUsers = (page = 1) => {
     if (!token) {
       navigate("/login");
       return;
     }
-
-    fetch(`${API}/users`, {
+    setLoading(true);
+    fetch(`${API}/users?page=${page}`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
@@ -31,15 +37,34 @@ const Users = () => {
       .then((res) => {
         if (res.status === 401) {
           navigate("/login");
-          return [];
+          return null;
         }
         return res.json();
       })
-      .then(setUsers)
-      .catch((err) => console.error("Error al cargar usuarios:", err));
+      .then((data) => {
+        if (data) {
+          setUsers(data.data || []);
+          setPagination({
+              current_page: data.current_page,
+              last_page: data.last_page,
+              total: data.total
+          });
+        }
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error("Error al cargar usuarios:", err);
+        setLoading(false);
+      });
   };
 
-  useEffect(fetchUsers, []);
+  useEffect(() => {
+    fetchUsers(currentPage);
+  }, [currentPage]);
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
+  };
 
   const handleDelete = (user) => {
     setUserToDelete(user);
@@ -59,6 +84,7 @@ const Users = () => {
 
       if (res.ok) {
         fetchUsers();
+        showNotification("Usuario eliminado correctamente", "success");
       } else if (res.status === 401) {
         navigate("/login");
       }
@@ -84,7 +110,7 @@ const Users = () => {
       const data = await res.json();
       setFilteredUser(data);
     } catch (err) {
-      alert(err.message);
+      showNotification(err.message, "danger");
     }
   };
 
@@ -93,12 +119,9 @@ const Users = () => {
     setFilteredUser(null);
   };
 
-  const totalPages = Math.ceil(users.length / usersPerPage);
-  const indexOfLastUser = currentPage * usersPerPage;
-  const indexOfFirstUser = indexOfLastUser - usersPerPage;
   const currentUsers = filteredUser
     ? [filteredUser]
-    : users.slice(indexOfFirstUser, indexOfLastUser);
+    : (Array.isArray(users) ? users : []);
 
   return (
     <div
@@ -158,68 +181,65 @@ const Users = () => {
             </tr>
           </thead>
           <tbody>
-            {currentUsers.map((u) => (
-              <tr key={u.id} className="text-center align-middle">
-                <td>{u.id}</td>
-                <td>{u.name}</td>
-                <td className="text-break">{u.email}</td>
-                <td>{u.role}</td>
-                <td>{new Date(u.created_at).toLocaleString()}</td>
-                <td>{new Date(u.updated_at).toLocaleString()}</td>
-                <td>
-                  <div className="d-flex justify-content-center gap-2 flex-wrap">
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        backgroundColor: "#6C757D",
-                        color: "#fff",
-                        fontWeight: "500",
-                      }}
-                      onClick={() => setSelectedUser(u)}
-                    >
-                      Detalle
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        backgroundColor: "#DC3545",
-                        color: "#fff",
-                        fontWeight: "500",
-                      }}
-                      onClick={() => handleDelete(u)}
-                    >
-                      Eliminar
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+            {loading ? (
+                [1, 2, 3, 4, 5].map((i) => (
+                    <tr key={i}>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="20px" /></td>
+                        <td><Skeleton height="35px" /></td>
+                    </tr>
+                ))
+            ) : (
+                currentUsers.map((u) => (
+                    <tr key={u.id} className="text-center align-middle">
+                        <td>{u.id}</td>
+                        <td>{u.name}</td>
+                        <td className="text-break">{u.email}</td>
+                        <td>{u.role}</td>
+                        <td>{new Date(u.created_at).toLocaleString()}</td>
+                        <td>{new Date(u.updated_at).toLocaleString()}</td>
+                        <td>
+                        <div className="d-flex justify-content-center gap-2 flex-wrap">
+                            <button
+                            className="btn btn-sm"
+                            style={{
+                                backgroundColor: "#6C757D",
+                                color: "#fff",
+                                fontWeight: "500",
+                            }}
+                            onClick={() => setSelectedUser(u)}
+                            >
+                            Detalle
+                            </button>
+                            <button
+                            className="btn btn-sm"
+                            style={{
+                                backgroundColor: "#DC3545",
+                                color: "#fff",
+                                fontWeight: "500",
+                            }}
+                            onClick={() => handleDelete(u)}
+                            >
+                            Eliminar
+                            </button>
+                        </div>
+                        </td>
+                    </tr>
+                ))
+            )}
           </tbody>
         </table>
       </div>
 
-      {!filteredUser && (
-        <div className="d-flex justify-content-between align-items-center mt-3">
-          <Button
-            variant="outline-primary"
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-            disabled={currentPage === 1}
-          >
-            ← Anterior
-          </Button>
-          <span>
-            Página {currentPage} de {totalPages}
-          </span>
-          <Button
-            variant="outline-primary"
-            onClick={() =>
-              setCurrentPage((prev) => (prev < totalPages ? prev + 1 : prev))
-            }
-            disabled={currentPage === totalPages}
-          >
-            Siguiente →
-          </Button>
-        </div>
+      {!filteredUser && pagination && (
+        <PaginationComponent 
+            data={pagination} 
+            onPageChange={handlePageChange} 
+        />
       )}
 
       {selectedUser && (
