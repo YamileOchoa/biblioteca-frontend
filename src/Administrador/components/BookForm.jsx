@@ -37,20 +37,25 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
       return;
     }
 
-    fetch(`${API}/authors`, { headers: authHeaders })
+    fetch(`${API}/authors?all=true`, { headers: authHeaders })
       .then((res) => res.json())
-      .then(setAuthors)
+      .then((data) => setAuthors(Array.isArray(data) ? data : (data.data || [])))
       .catch(console.error);
 
-    fetch(`${API}/categories`, { headers: authHeaders })
+    fetch(`${API}/categories?all=true`, { headers: authHeaders })
       .then((res) => res.json())
-      .then(setCategories)
+      .then((data) => setCategories(Array.isArray(data) ? data : (data.data || [])))
       .catch(console.error);
   }, []);
 
   useEffect(() => {
     if (bookToEdit) {
-      setForm(bookToEdit);
+      // Sanitizar datos para evitar advertencias de React (null -> "")
+      const sanitized = {};
+      Object.keys(bookToEdit).forEach(key => {
+        sanitized[key] = bookToEdit[key] === null ? "" : bookToEdit[key];
+      });
+      setForm(sanitized);
     }
   }, [bookToEdit]);
 
@@ -95,16 +100,26 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
       : `${API}/books`;
 
     const formData = new FormData();
+    const allowedFields = [
+      "title", "isbn", "year", "author_id", "category_id", 
+      "synopsis", "pages", "publisher", "stock", "cover_image"
+    ];
 
-    for (const key in form) {
+    allowedFields.forEach((key) => {
       if (key === "cover_image") {
         if (form.cover_image && typeof form.cover_image === "object") {
           formData.append("cover_image", form.cover_image);
         }
       } else {
-        formData.append(key, form[key]);
+        const value = form[key];
+        // Solo añadir si el valor existe y no es una cadena vacía para campos numéricos/IDs
+        const isNumericField = ["year", "author_id", "category_id", "pages", "stock"].includes(key);
+        
+        if (value !== undefined && value !== null && (value !== "" || !isNumericField)) {
+          formData.append(key, value);
+        }
       }
-    }
+    });
 
     try {
       const res = await fetch(url, {
@@ -138,13 +153,8 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
     <>
       <form
         onSubmit={handleSubmit}
-        className="mb-4 bg-white p-4 rounded shadow-sm border border-2"
-        style={{ borderColor: "#10274C" }}
+        className="p-1"
       >
-        <h4 className="mb-3" style={{ color: "#10274C", fontWeight: "600" }}>
-          {bookToEdit ? "Editar Libro" : "Nuevo Libro"}
-        </h4>
-
         <div className="row g-3">
           <div className="col-md-6">
             <label className="form-label fw-semibold text-dark">Título</label>
