@@ -364,22 +364,32 @@ const BookDetail = () => {
                 </p>
 
                 <div className="d-flex flex-column flex-md-row align-items-start align-items-md-center gap-3 mb-4">
-                  <p className="m-0 fw-semibold">
-                    Stock:{" "}
-                    <span style={{ color: "#A08FE2" }}>
-                      {book.stock > 0
-                        ? `${book.stock} unidad(es)`
                         : "Sin stock"}
                     </span>
+                    {book.is_digital && (
+                      <span className="badge bg-success ms-2">Copia Digital Disponible</span>
+                    )}
                   </p>
 
-                  <button
-                    className="btn btn-prestamo mt-2 mt-md-0"
-                    onClick={solicitarPrestamo}
-                    disabled={book.stock <= 0}
-                  >
-                    SOLICITAR PRÉSTAMO
-                  </button>
+                  <div className="d-flex gap-2">
+                    <button
+                      className="btn btn-prestamo mt-2 mt-md-0"
+                      onClick={solicitarPrestamo}
+                      disabled={book.stock <= 0}
+                    >
+                      SOLICITAR PRÉSTAMO
+                    </button>
+
+                    {book.is_digital && (
+                      <button
+                        className="btn btn-outline-info mt-2 mt-md-0"
+                        onClick={() => window.open(book.digital_file_url, '_blank')}
+                        style={{ fontWeight: "bold" }}
+                      >
+                        <i className="bi bi-book-half me-1"></i> LEER ONLINE
+                      </button>
+                    )}
+                  </div>
 
                   {book.stock <= 0 && (
                     <button
