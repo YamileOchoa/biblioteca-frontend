@@ -80,6 +80,33 @@ function MyLoans() {
     }
   };
 
+  const handleRenew = async (loanId) => {
+    const token = localStorage.getItem("token");
+    try {
+      const res = await fetch(`http://localhost:8000/api/loans/${loanId}/renew`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json"
+        }
+      });
+      
+      const data = await res.json();
+      if (res.ok) {
+        setModalMessage("¡Préstamo renovado por 7 días más!");
+        setShowModal(true);
+        fetchLoanAndBook(token, currentPage);
+        setTimeout(() => setShowModal(false), 3000);
+      } else {
+        setModalMessage(data.message || "No se pudo renovar el préstamo");
+        setShowModal(true);
+        setTimeout(() => setShowModal(false), 3000);
+      }
+    } catch (error) {
+      console.error("Error renewing loan:", error);
+    }
+  };
+
   return (
     <div
       style={{
@@ -140,6 +167,22 @@ function MyLoans() {
                           {loanItem.return_date ? "Devuelto" : "Activo"}
                         </span>
                       </p>
+                      
+                      {!loanItem.return_date && (
+                        <p className="mb-1 text-muted small">
+                          <strong>Vence:</strong> {loanItem.due_date}
+                        </p>
+                      )}
+
+                      {!loanItem.return_date && (
+                        <button 
+                            className="btn btn-sm btn-outline-info mt-2 w-100"
+                            onClick={() => handleRenew(loanItem.id)}
+                            disabled={loanItem.renewal_count >= 1}
+                        >
+                            {loanItem.renewal_count >= 1 ? "Ya renovado" : "Renovar Préstamo"}
+                        </button>
+                      )}
                       {loanItem.return_date && (
                         <p className="mb-1 text-muted">
                           <strong>Venció el:</strong> {loanItem.due_date}
