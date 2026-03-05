@@ -16,7 +16,11 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
     publisher: "",
     stock: "",
     cover_image: "",
+    digital_file: "",
+    is_digital: false,
   });
+
+  const [isFetchingIsbn, setIsFetchingIsbn] = useState(false);
 
   const [authors, setAuthors] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -60,8 +64,37 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
   }, [bookToEdit]);
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
+    const { name, value, type, checked } = e.target;
+    setForm((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+  };
+
+  const handleFetchISBN = async () => {
+    if (!form.isbn.trim()) return;
+    setIsFetchingIsbn(true);
+    try {
+      const res = await fetch(`${API}/admin/books/fetch-isbn/${form.isbn}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setForm(prev => ({
+          ...prev,
+          title: data.title || prev.title,
+          year: data.year || prev.year,
+          publisher: data.publisher || prev.publisher,
+          synopsis: data.synopsis || prev.synopsis,
+          pages: data.pages || prev.pages,
+        }));
+        // Note: Authors and categories would need more complex matching logic
+        // but for now, we automate the text fields.
+      } else {
+        console.error("No se encontró información para este ISBN");
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsFetchingIsbn(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -110,6 +143,12 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
         if (form.cover_image && typeof form.cover_image === "object") {
           formData.append("cover_image", form.cover_image);
         }
+      } else if (key === "digital_file") {
+        if (form.digital_file && typeof form.digital_file === "object") {
+          formData.append("digital_file", form.digital_file);
+        }
+      } else if (key === "is_digital") {
+        formData.append("is_digital", form.is_digital ? 1 : 0);
       } else {
         const value = form[key];
         // Solo añadir si el valor existe y no es una cadena vacía para campos numéricos/IDs
@@ -169,13 +208,23 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
 
           <div className="col-md-6">
             <label className="form-label fw-semibold text-dark">ISBN</label>
-            <input
-              name="isbn"
-              value={form.isbn}
-              onChange={handleChange}
-              className="form-control"
-              required
-            />
+            <div className="input-group">
+                <input
+                    name="isbn"
+                    value={form.isbn}
+                    onChange={handleChange}
+                    className="form-control"
+                    required
+                />
+                <Button 
+                    variant="outline-primary" 
+                    type="button" 
+                    disabled={isFetchingIsbn || !form.isbn}
+                    onClick={handleFetchISBN}
+                >
+                    {isFetchingIsbn ? "..." : "Consultar"}
+                </Button>
+            </div>
           </div>
 
           <div className="col-md-4">
@@ -290,6 +339,37 @@ const BookForm = ({ onSuccess, onCancel, bookToEdit }) => {
               className="form-control"
               required={!bookToEdit}
             />
+          </div>
+
+          <div className="col-md-6">
+            <label className="form-label fw-semibold text-dark">
+              Archivo Digital (PDF/EPUB)
+            </label>
+            <input
+              name="digital_file"
+              type="file"
+              accept=".pdf,.epub"
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  digital_file: e.target.files[0],
+                }))
+              }
+              className="form-control"
+            />
+            <div className="form-check mt-2">
+                <input 
+                    className="form-check-input" 
+                    type="checkbox" 
+                    name="is_digital"
+                    checked={form.is_digital}
+                    onChange={handleChange}
+                    id="isDigitalCheck" 
+                />
+                <label className="form-check-label small" htmlFor="isDigitalCheck">
+                    Marcar como digital
+                </label>
+            </div>
           </div>
 
           <div className="col-md-6 d-flex align-items-end">
